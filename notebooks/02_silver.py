@@ -1,0 +1,64 @@
+# Databricks notebook source
+# MAGIC %md
+# MAGIC # Silver : nettoyage et rejets
+# MAGIC
+# MAGIC Dédoublonne, type les colonnes, unifie les formats de date et isole les transactions invalides dans `silver_rejects` avec leur motif.
+
+# COMMAND ----------
+
+from pyspark.sql import functions as F
+
+bt = spark.table("workspace.default.bronze_transactions")
+
+typed = (bt.dropDuplicates(["tx_id"])
+    .withColumn("date", F.when(F.col("date").rlike(r"^\d{4}-\d{2}-\d{2}$"),
+                               F.to_date("date", "yyyy-MM-dd"))
+                         .otherwise(F.to_date("date", "dd/MM/yyyy")))
+    .withColumn("montant_mad", F.col("montant_mad").cast("double"))
+    .withColumn("solde_apres", F.col("solde_apres").cast("double")))
+
+print(typed.count())
+typed.printSchema()
+
+# COMMAND ----------
+
+print(typed.filter(F.col("date").isNull()).count())   # doit afficher 0
+
+# COMMAND ----------
+
+comptes_ok = (spark.table("workspace.default.bronze_comptes")
+              .select("compte_id").distinct()
+              .withColumn("compte_ok", F.lit(True)))
+
+flagged = typed.join(comptes_ok, "compte_id", "left")
+
+# COMMAND ----------
+
+flagged = flagged.withColumn("motif",
+    F.when(F.col("montant_mad") <= 0, "montant_nul")
+     .when(F.col("compte_ok").isNull(), "compte_inconnu"))
+
+silver_tx = flagged.filter(F.col("motif").isNull()).drop("compte_ok", "motif")
+rejects   = flagged.filter(F.col("motif").isNotNull())
+
+print(silver_tx.count(), rejects.count(), silver_tx.count() + rejects.count())
+
+# COMMAND ----------
+
+silver_tx.write.format("delta").mode("overwrite").saveAsTable("workspace.default.silver_transactions")
+rejects.write.format("delta").mode("overwrite").saveAsTable("workspace.default.silver_rejects")
+
+silver_clients = (spark.table("workspace.default.bronze_clients")
+                  .withColumn("segment", F.lower("segment"))      # PME / pme / pme -> pme
+                  .dropDuplicates(["client_id"]))
+silver_clients.write.format("delta").mode("overwrite").saveAsTable("workspace.default.silver_clients")
+
+silver_comptes = spark.table("workspace.default.bronze_comptes").dropDuplicates(["compte_id"])
+silver_comptes.write.format("delta").mode("overwrite").saveAsTable("workspace.default.silver_comptes")
+
+# COMMAND ----------
+
+for t in ["silver_transactions", "silver_rejects", "silver_clients", "silver_comptes"]:
+    print(t, spark.table(f"workspace.default.{t}").count())
+
+spark.table("workspace.default.silver_rejects").groupBy("motif").count().show()
