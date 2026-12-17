@@ -1,110 +1,144 @@
 # banking-lakehouse
 
-Pipeline lakehouse en architecture **medallion** (Bronze → Silver → Gold) sur **Databricks Free Edition**,
-appliqué à des données bancaires **synthétiques** : clients, comptes et un an de transactions (2025).
-Les colonnes s'inspirent du dataset bancaire Berka.
+A **medallion** lakehouse (Bronze → Silver → Gold) on **Databricks Free Edition**, applied to **synthetic** banking data: clients, accounts and one year of transactions (2025). Column names and structure are inspired by the Berka banking dataset.
 
-## Objectif
+On top of the pipeline, a rule-based **churn-risk score** is built and evaluated against a hidden ground truth.
 
-Repérer les clients qui risquent de quitter la banque à partir de leur activité. Le pipeline
-calcule pour chaque client la variation de sa fréquence et de ses montants de transactions, et
-son nombre de jours d'inactivité.
+> **All data is synthetic.** Behaviours come from the generator, not from real customers. Results say nothing about a real bank.
 
-Le générateur marque en secret une partie des clients comme « décrocheurs » : leur activité baisse
-à partir de juillet, août ou septembre. Cette liste est écrite dans `_hidden_droppers.csv`, qui
-sert **uniquement à l'évaluation** : le pipeline ne lit jamais ce fichier.
+## Goal
+
+Spot clients who are likely to leave the bank from their activity. For each client the pipeline computes the change in transaction frequency and amounts, and the number of days of inactivity, then turns them into a risk level.
+
+The generator secretly marks about 8 % of clients as "droppers": their activity falls from July, August or September. This list is written to `_hidden_droppers.csv` and is used **only for evaluation**. The pipeline never reads it.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    G[Générateur<br/>pandas] -->|CSV| V[(Volume<br/>workspace.default.raw)]
-    V --> B[Bronze<br/>données brutes]
-    B --> S[Silver<br/>nettoyées + rejets]
-    S --> O[Gold<br/>agrégats + indicateurs]
-    V -. _hidden_droppers.csv<br/>évaluation seulement .-> E[Évaluation<br/>à venir]
+    G[Generator<br/>pandas] -->|CSV| V[(Volume<br/>workspace.default.raw)]
+    V --> B[Bronze<br/>raw data]
+    B --> S[Silver<br/>clean data + rejects]
+    S --> O[Gold<br/>aggregates + features]
+    O --> R[Risk score<br/>v1, v2]
+    R --> E[Evaluation]
+    V -. _hidden_droppers.csv<br/>evaluation only .-> E
 ```
 
-| Couche | Rôle |
+| Layer | Role |
 | --- | --- |
-| **Bronze** | Copie brute des CSV en tables Delta, avec le fichier d'origine (`source_file`) et l'heure de chargement (`loaded_at`). |
-| **Silver** | Suppression des doublons, typage, unification des deux formats de date, normalisation du segment. Les transactions invalides partent dans une table de rejets avec leur motif. |
-| **Gold** | Activité par client et par mois, grille complète client × mois, puis indicateurs par client. |
+| **Bronze** | Raw copy of the CSV files as Delta tables, with the source file (`source_file`) and load time (`loaded_at`). |
+| **Silver** | Deduplication, typing, unification of two date formats, segment normalisation. Invalid transactions go to a rejects table with the reason (`motif`). |
+| **Gold** | Activity per client and month, a complete client x month grid, then per-client features and the risk score. |
 
-## Données générées
+Design choices:
+- **Idempotent loads** (`mode("overwrite")`): re-running a notebook gives the same result.
+- **Rejects are quarantined, not dropped**, so data quality stays auditable.
+- **Complete client x month grid** (CROSS JOIN + LEFT JOIN + COALESCE), so `LAG` and rolling windows compare real calendar months even when a client has no transaction in a month.
+- **Spark 4 ANSI mode**: dates are parsed behind a `when(rlike)` guard and divisions use `NULLIF`.
 
-- 5 000 clients
-- 7 521 comptes
-- 533 200 transactions
+## Generated data
 
-Le générateur injecte volontairement des défauts que Silver doit corriger ou rejeter :
-dates au format `jj/mm/aaaa`, montants nuls, comptes inexistants, doublons, et une variante
-d'écriture du segment (`PME` / `pme`).
+- 5,000 clients
+- 7,521 accounts
+- 533,200 transactions
+
+The generator injects defects on purpose, which Silver must fix or reject: `dd/mm/yyyy` dates, null amounts, unknown accounts, duplicates, and a spelling variant of the segment (`PME` / `pme`).
 
 ## Tables
 
-Toutes les tables sont des tables Delta dans `workspace.default`.
+All tables are Delta tables in `workspace.default`.
 
-| Table | Lignes | Contenu |
+| Table | Rows | Content |
 | --- | ---: | --- |
-| `bronze_clients` | 5 000 | Clients bruts |
-| `bronze_comptes` | 7 521 | Comptes bruts |
-| `bronze_transactions` | 535 866 | Transactions brutes : 533 200 + 2 666 doublons |
-| `silver_clients` | 5 000 | Clients, segment en minuscules |
-| `silver_comptes` | 7 521 | Comptes |
-| `silver_transactions` | 530 536 | Transactions valides, dates et montants typés |
-| `silver_rejects` | 2 664 | Transactions rejetées : 1 600 `montant_nul`, 1 064 `compte_inconnu` |
-| `gold_client_month` | 53 575 | Activité par client et par mois (nombre, total en MAD, dernière transaction) |
-| `gold_client_month_full` | 60 000 | Grille complète 5 000 clients × 12 mois, mois sans activité à 0 |
-| `gold_features` | 5 000 | Indicateurs par client à fin septembre 2025 |
+| `bronze_clients` | 5,000 | Raw clients |
+| `bronze_comptes` | 7,521 | Raw accounts |
+| `bronze_transactions` | 535,866 | Raw transactions: 533,200 + 2,666 duplicates |
+| `silver_clients` | 5,000 | Clients, lower-case segment |
+| `silver_comptes` | 7,521 | Accounts |
+| `silver_transactions` | 530,536 | Valid transactions, typed dates and amounts |
+| `silver_rejects` | 2,664 | Rejected transactions: 1,600 `montant_nul`, 1,064 `compte_inconnu` |
+| `gold_client_month` | 53,575 | Activity per client and month |
+| `gold_client_month_full` | 60,000 | Complete grid, 5,000 clients x 12 months, months without activity set to 0 |
+| `gold_features` | 5,000 | Per-client features at the end of September 2025 |
+| `gold_risk_v1` | 5,000 | Baseline risk score |
+| `gold_risk_v2` | 5,000 | Final risk score |
 
-Contrôle Silver : 530 536 transactions valides + 2 664 rejets = 533 200, soit toutes les
-transactions après suppression des doublons.
+Silver check: 530,536 valid transactions + 2,664 rejects = 533,200, which is every transaction after removing duplicates.
 
-### Indicateurs de `gold_features`
+### Features in `gold_features`
 
-Les 3 mois de juillet à septembre 2025 sont comparés aux 3 mois précédents :
+July to September 2025 is compared with the previous three months:
 
-- `var_freq` : variation du nombre de transactions ;
-- `var_montant` : variation du montant total ;
-- `jours_inactif` : jours entre la dernière transaction (jusqu'à fin septembre) et le 1er octobre 2025.
+- `var_freq`: change in the number of transactions;
+- `var_montant`: change in the total amount;
+- `jours_inactif`: days between the last transaction (up to the end of September) and 1 October 2025.
 
-Avec les seuils fixés pour l'instant, sur les 5 000 clients :
+## Risk score
 
-- 436 clients sont en chute de fréquence (`var_freq` ≤ -50 %) ;
-- 552 clients sont inactifs depuis plus de 30 jours (`jours_inactif` > 30).
+| Version | Rule |
+| --- | --- |
+| **v1** (baseline) | Points: frequency change <= -50 % (2), amount change <= -50 % (1), inactive for more than 30 days (2). Level `eleve` from 3 points, `moyen` at 2. |
+| **v2** (final) | Compares the **last month** (September 2025) with the April-June monthly average. `eleve` if the drop is at least 50 %, `moyen` if at least 30 %, only for clients with a baseline of at least 3 transactions per month. |
 
-## Évaluation
+Only months before the scoring date (2025-10-01) are used.
 
-La comparaison avec `_hidden_droppers.csv` (précision et rappel) est **à venir**.
+## Evaluation
 
-## Lancer le projet
+Evaluated against `_hidden_droppers.csv` (405 droppers out of 5,000 clients, a base rate of 8.1 %). A client flagged `eleve` counts as a positive.
 
-1. Créer un compte **Databricks Free Edition**.
-2. Importer les notebooks dans l'espace de travail : *Workspace → Import*, ou *Create → Git folder*
-   avec l'URL de ce dépôt.
-3. Les exécuter dans l'ordre, sur le calcul serverless :
-   1. `data_generator/generate_data.py` : crée le Volume `workspace.default.raw` et y écrit les CSV ;
-   2. `notebooks/01_bronze.py` ;
-   3. `notebooks/02_silver.py` ;
-   4. `notebooks/03_gold.py`.
+| Version | Flagged | True positives | Precision | Recall |
+| --- | ---: | ---: | ---: | ---: |
+| v1 | 432 | 84 | 0.194 | 0.207 |
+| v2 | 431 | 169 | 0.392 | 0.417 |
 
-Les notebooks utilisent le catalogue `workspace` et le schéma `default`, présents par défaut dans
-Databricks Free Edition. Aucun CSV n'est versionné : le générateur les recrée à chaque exécution.
+v2 is about 4.8 times better than picking clients at random.
 
-## Structure du dépôt
+**Stability check.** Splitting clients in two halves (hash of `client_id`) gives a precision of 0.395 and 0.389, and a recall of 0.455 and 0.382.
+
+### What I learned
+
+Error analysis showed that droppers do not fall at once: their average activity goes from about 9 transactions per month before July to 4.7 in September and about 1 in December. On the scoring date, a 3-month window dilutes the recent drop to about -25 % on average, so a -50 % threshold cannot catch most droppers. Comparing the **last month** with a baseline fixes the lag. Ignoring clients with a very low baseline volume also helps, because relative changes on tiny volumes are noisy.
+
+## Data quality tests
+
+`tests/data_quality_tests.py` runs 12 assertions, including:
+
+- the client x month grid is complete (60,000 rows);
+- `gold_risk_v2` has exactly one row per client and valid levels only;
+- Silver + rejects = 533,200 (no row lost or created between Bronze and Silver);
+- `tx_id` is unique in Silver, there is no orphan transaction and no null amount;
+- the rejects table only contains the two expected reasons;
+- no transaction is both accepted and rejected.
+
+Row counts are hard-coded for the dataset as generated here (seed 42).
+
+## Run the project
+
+1. Create a **Databricks Free Edition** account.
+2. Import the notebooks into the workspace: *Workspace → Import*, or *Create → Git folder* with the URL of this repository.
+3. Run them in this order on serverless compute:
+   1. `data_generator/generate_data.py`: creates the volume `workspace.default.raw` and writes the CSV files;
+   2. `notebooks/01_bronze.py`;
+   3. `notebooks/02_silver.py`;
+   4. `notebooks/03_gold.py`;
+   5. `notebooks/04_risk_score.py`;
+   6. `notebooks/05_evaluation.py`;
+   7. `tests/data_quality_tests.py`.
+
+The notebooks use the `workspace` catalog and the `default` schema, which exist by default in Databricks Free Edition. No CSV is versioned: the generator recreates them on every run.
+
+## Repository structure
 
 ```
-data_generator/   Générateur de données synthétiques (notebook Databricks)
-notebooks/        Pipeline : 01_bronze, 02_silver, 03_gold (notebooks Databricks au format .py)
-tests/            Tests (à venir)
+data_generator/   Synthetic data generator (Databricks notebook)
+notebooks/        Pipeline and scoring: 01_bronze, 02_silver, 03_gold, 04_risk_score, 05_evaluation
+tests/            Data quality tests
 ```
 
-## Limites connues
+## Known limitations
 
-- **Données synthétiques :** les comportements viennent du générateur, pas de vrais clients.
-  Les résultats ne disent rien d'une vraie banque.
-- **`categorie` et `sens` sont tirés indépendamment :** une transaction « salaire » peut donc être
-  un débit.
-- **Règles de risque fixées à la main :** les seuils (-50 % de fréquence, 30 jours d'inactivité) ont
-  été choisis manuellement, sans être appris ni validés sur les données.
+- **Synthetic data**: the decline pattern comes from the generator, so these metrics will not transfer to a real bank.
+- **Optimistic metrics**: the v2 window and thresholds were chosen while looking at the same labels used for evaluation. A cleaner protocol would choose them on a separate set of clients.
+- **Rule-based score**: nothing is learned. A supervised model with a proper train/test split is a natural next step.
+- **`categorie` and `sens` are drawn independently**: a "salary" transaction can therefore be a debit.
