@@ -53,3 +53,31 @@ test("12. aucune transaction a la fois dans Silver et dans les rejets",
 ok = sum(1 for _, c in results if c)
 print(f"\n{ok}/{len(results)} tests passes")
 assert ok == len(results), "Au moins un test a echoue"
+
+# COMMAND ----------
+
+T = "workspace.default."
+sv    = spark.table(T + "silver_virements")
+svr   = spark.table(T + "silver_virements_rejects")
+edges = spark.table(T + "gold_transfer_edges")
+comm  = spark.table(T + "gold_client_community")
+
+res2 = []
+def test2(nom, cond):
+    res2.append(bool(cond))
+    print(("OK   " if cond else "FAIL ") + nom)
+
+attendu = (spark.table(T + "bronze_contreparties")
+           .join(spark.table(T + "silver_transactions"), "tx_id").count())
+
+test2("13. virements valides + auto-virements = contreparties presentes dans Silver",
+      sv.count() + svr.count() == attendu)
+test2("14. aucun auto-virement dans silver_virements",
+      sv.filter("client_from = client_to").count() == 0)
+test2("15. somme des aretes = virements valides",
+      edges.agg({"nb_virements": "sum"}).collect()[0][0] == sv.count())
+test2("16. gold_client_community : 1 ligne par client (5 000)",
+      comm.count() == 5000 and comm.select("client_id").distinct().count() == 5000)
+
+print(f"\n{sum(res2)}/{len(res2)} tests graphe passes")
+assert all(res2), "Au moins un test graphe a echoue"
