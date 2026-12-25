@@ -53,6 +53,14 @@ v2 is about 4.8 times better than random picking (base rate 8.1 %). The error an
 
 These figures come from a local run (Spark 3.5.4, scikit-learn 1.9.1), not from Databricks. Another version of scikit-learn can change them slightly. The v2 figures differ from the first table because they only cover the test clients.
 
+### Explained alerts
+
+`09_alerts.py` writes one row in `gold_alerts` for each client at risk (level `eleve` or `moyen` of the v2 rule). The reason is a sentence built from the client's own figures, for example:
+
+> 0 transaction en 09/2025, contre 15,3 par mois de 04/2025 à 06/2025 (-100 %). Aucune transaction depuis 38 jours. Montants sur 3 mois : -60 %.
+
+An alert is a client to check, not a certainty: the precision of the v2 rule is 0.39.
+
 ## Result 2: communities in transfers
 
 Clients are linked by transfers (5,000 nodes, 76,671 links). Louvain and label propagation both find the 10 planted communities (ARI 1.000). Connected components find only 1 group, because random transfers link everyone.
@@ -74,10 +82,10 @@ On Databricks Free Edition, open the repository as a **Git folder** (`02_silver.
 
 1. `data_generator/generate_data.py`
 2. `data_generator/generate_transfers.py`
-3. `notebooks/01_bronze.py` to `08_churn_model.py`
+3. `notebooks/01_bronze.py` to `09_alerts.py`
 4. `tests/data_quality_tests.py`
 
-`03_gold.py`, `04_risk_score.py` and `08_churn_model.py` take a `scoring_date` parameter (default `2025-10-01`, first day of a month). Use the same value everywhere. The results above use the default.
+`03_gold.py`, `04_risk_score.py`, `08_churn_model.py` and `09_alerts.py` take a `scoring_date` parameter (default `2025-10-01`, first day of a month). Use the same value everywhere. The results above use the default.
 
 ### Quality history
 
