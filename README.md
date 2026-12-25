@@ -47,9 +47,16 @@ Clients are linked by transfers (5,000 nodes, 76,671 links). Louvain and label p
 
 `tests/data_quality_tests.py` runs 16 checks, for example: Silver + rejects = all transactions, no duplicate transaction ID, no orphan transaction, one risk score per client, and the sum of graph links equals the number of valid transfers.
 
+The Silver cleaning rules are in `src/silver_cleaning.py`. They have unit tests on small DataFrames, run by GitHub Actions on every push and pull request. To run them locally (Java 11 or 17 is required):
+
+```
+pip install -r requirements-dev.txt
+pytest
+```
+
 ## Run it
 
-On Databricks Free Edition, in this order:
+On Databricks Free Edition, open the repository as a **Git folder** (`02_silver.py` imports `src/`), then run in this order:
 
 1. `data_generator/generate_data.py`
 2. `data_generator/generate_transfers.py`
