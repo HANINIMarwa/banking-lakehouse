@@ -21,12 +21,12 @@ flowchart LR
 | Layer | What it does |
 | --- | --- |
 | **Bronze** | Raw copy of the CSV files as Delta tables. |
-| **Silver** | Removes duplicates, fixes types and date formats. Invalid rows go to a `rejects` table with the reason. |
+| **Silver** | Removes duplicates, fixes types and date formats. Invalid rows go to a `rejects` table with the reason (missing, non-convertible or zero amount, invalid date, unknown account). |
 | **Gold** | Activity per client and month, risk features, and the graph of transfers between clients. |
 
 ## Data
 
-5,000 clients, 7,521 accounts, 533,200 transactions and 79,887 transfers. The generators add defects on purpose (duplicates, null amounts, unknown accounts, mixed date formats) so that Silver has something to clean.
+5,000 clients, 7,521 accounts, 533,200 transactions and 79,887 transfers. The generators add defects on purpose (duplicates, zero amounts, unknown accounts, mixed date formats) so that Silver has something to clean.
 
 ## Result 1: churn-risk score
 
