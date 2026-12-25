@@ -3,7 +3,10 @@
 One row per client. The hidden list of droppers is the label, never a feature.
 """
 import pandas as pd
+from sklearn.model_selection import train_test_split
 
+SEED = 42
+TEST_SHARE = 0.3
 MONTHS_USED = 9
 
 
@@ -36,3 +39,16 @@ def build_features(monthly, scoring_date):
     days = (start - past.groupby("client_id")["derniere_tx"].max()).dt.days
     features["days_inactive"] = days.fillna(MONTHS_USED * 31).astype(float)   # no transaction at all
     return features.sort_index()
+
+
+def make_labels(client_ids, droppers):
+    """1 if the client is in the hidden list, else 0."""
+    return pd.Series(client_ids.isin(set(droppers)).astype(int), index=client_ids, name="label")
+
+
+def split_clients(labels):
+    """Return (train clients, test clients), with the same share of droppers in both."""
+    ordered = labels.sort_index()   # the split must not depend on the row order
+    train, test = train_test_split(ordered.index.to_numpy(dtype=object), test_size=TEST_SHARE,
+                                   random_state=SEED, stratify=ordered.to_numpy())
+    return sorted(train), sorted(test)
