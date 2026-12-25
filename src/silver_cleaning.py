@@ -30,3 +30,22 @@ def type_transactions(bronze):
             .withColumn("date", parsed_date("date"))
             .withColumn("montant_mad", parsed_double("montant_mad"))
             .withColumn("solde_apres", parsed_double("solde_apres")))
+
+
+def flag_rejects(typed, comptes):
+    """Add the column motif: the first reason to reject the row, or NULL if it is valid."""
+    known = comptes.select("compte_id").distinct().withColumn("compte_ok", F.lit(True))
+    return (typed.join(known, "compte_id", "left")
+            .withColumn("motif",
+                F.when(F.col("montant_brut").isNull(), "montant_manquant")
+                 .when(F.col("montant_mad").isNull(), "montant_invalide")
+                 .when(F.col("montant_mad") <= 0, "montant_nul")
+                 .when(F.col("date").isNull(), "date_invalide")
+                 .when(F.col("compte_ok").isNull(), "compte_inconnu")))
+
+
+def split_rejects(flagged):
+    """Return (valid rows, rejected rows). Every input row is in exactly one of them."""
+    valid = (flagged.filter(F.col("motif").isNull())
+             .drop("compte_ok", "motif", "montant_brut", "date_brute"))
+    return valid, flagged.filter(F.col("motif").isNotNull())
