@@ -8,3 +8,22 @@ def clients_at_risk(risk_v2, features):
             .join(features.select("client_id", "jours_inactif", "var_montant"), "client_id", "left")
             .select("client_id", "niveau", "dernier_mois", F.col("base").alias("moyenne_avant"),
                     F.col("var_1m").alias("variation"), "jours_inactif", "var_montant"))
+
+
+def percent(name):
+    """Text such as -67 %."""
+    return F.concat(F.round(F.col(name) * 100).cast("int").cast("string"), F.lit(" %"))
+
+
+def activity_reason(scoring_date):
+    """The drop measured by the v2 score, with the months that are compared."""
+    day = F.lit(str(scoring_date)).cast("date")
+
+    def month(shift):
+        return F.date_format(F.add_months(day, shift), "MM/yyyy")
+
+    noun = F.when(F.col("dernier_mois") > 1, " transactions en ").otherwise(" transaction en ")
+    usual = F.regexp_replace(F.format_string("%.1f", F.col("moyenne_avant")), r"\.", ",")
+    return F.concat(F.col("dernier_mois").cast("string"), noun, month(-1),
+                    F.lit(", contre "), usual, F.lit(" par mois de "), month(-6), F.lit(" à "), month(-4),
+                    F.lit(" ("), percent("variation"), F.lit(")."))
