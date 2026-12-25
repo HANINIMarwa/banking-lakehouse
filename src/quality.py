@@ -36,3 +36,24 @@ def save_run(spark, run, table):
     """Add the run to the history. The previous runs are never changed."""
     (spark.createDataFrame([run], SCHEMA)
      .write.format("delta").mode("append").saveAsTable(table))
+
+
+def parse_rate(text):
+    """Return the threshold as a number between 0 and 1, else raise an error."""
+    try:
+        rate = float(text)
+    except ValueError:
+        rate = -1.0
+    if not 0 <= rate <= 1:
+        raise ValueError(f"max_reject_rate must be between 0 and 1, got {text!r}")
+    return rate
+
+
+def stop_if_too_many_rejects(run):
+    """Raise an error that explains why the load stops."""
+    if run["status"] == "stopped":
+        reasons = ", ".join(f"{k}: {v}" for k, v in sorted(run["rejects_by_reason"].items(), key=lambda x: -x[1]))
+        raise ValueError(
+            f"Silver was not updated: {run['reject_rate']:.2%} of the transactions are rejected "
+            f"({run['rows_rejected']} of {run['rows_valid'] + run['rows_rejected']}), "
+            f"the maximum is {run['max_reject_rate']:.2%}. Reasons: {reasons}")
