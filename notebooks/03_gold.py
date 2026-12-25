@@ -40,23 +40,27 @@ print("scoring_date:", scoring_date)
 
 # COMMAND ----------
 
-# MAGIC %sql
-# MAGIC CREATE OR REPLACE TABLE workspace.default.gold_client_month_full AS
-# MAGIC WITH mois AS (
-# MAGIC   SELECT explode(sequence(DATE'2025-01-01', DATE'2025-12-01', INTERVAL 1 MONTH)) AS mois
-# MAGIC ),
-# MAGIC grille AS (
-# MAGIC   SELECT c.client_id, m.mois
-# MAGIC   FROM workspace.default.silver_clients c
-# MAGIC   CROSS JOIN mois m
-# MAGIC )
-# MAGIC SELECT g.client_id, g.mois,
-# MAGIC        COALESCE(a.nb_tx, 0)    AS nb_tx,
-# MAGIC        COALESCE(a.total_mad, 0) AS total_mad,
-# MAGIC        a.derniere_tx
-# MAGIC FROM grille g
-# MAGIC LEFT JOIN workspace.default.gold_client_month a
-# MAGIC   ON a.client_id = g.client_id AND CAST(a.mois AS DATE) = g.mois;
+# 12 months: 9 before scoring_date, then 3 more that are only used for evaluation
+spark.sql(f"""
+CREATE OR REPLACE TABLE workspace.default.gold_client_month_full AS
+WITH mois AS (
+  SELECT explode(sequence(add_months(DATE'{scoring_date}', -9),
+                          add_months(DATE'{scoring_date}', 2),
+                          INTERVAL 1 MONTH)) AS mois
+),
+grille AS (
+  SELECT c.client_id, m.mois
+  FROM workspace.default.silver_clients c
+  CROSS JOIN mois m
+)
+SELECT g.client_id, g.mois,
+       COALESCE(a.nb_tx, 0)    AS nb_tx,
+       COALESCE(a.total_mad, 0) AS total_mad,
+       a.derniere_tx
+FROM grille g
+LEFT JOIN workspace.default.gold_client_month a
+  ON a.client_id = g.client_id AND CAST(a.mois AS DATE) = g.mois
+""")
 
 # COMMAND ----------
 
