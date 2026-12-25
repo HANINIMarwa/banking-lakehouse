@@ -3,6 +3,7 @@
 One row per client. The hidden list of droppers is the label, never a feature.
 """
 import pandas as pd
+from sklearn.metrics import average_precision_score, precision_score, recall_score
 from sklearn.model_selection import train_test_split
 
 SEED = 42
@@ -52,3 +53,24 @@ def split_clients(labels):
     train, test = train_test_split(ordered.index.to_numpy(dtype=object), test_size=TEST_SHARE,
                                    random_state=SEED, stratify=ordered.to_numpy())
     return sorted(train), sorted(test)
+
+
+def evaluate(labels, flagged, score):
+    """Metrics of one method. score is only used to rank the clients (PR-AUC)."""
+    return {
+        "precision": float(precision_score(labels, flagged, zero_division=0)),
+        "recall": float(recall_score(labels, flagged)),
+        "pr_auc": float(average_precision_score(labels, score)),
+        "flagged": int(sum(flagged)),
+        "true_positives": int((labels.to_numpy() * pd.Series(flagged).to_numpy()).sum()),
+    }
+
+
+def rule_v2(risk_v2, clients):
+    """Return (flagged, score) of the v2 rule: the bigger the drop, the higher the score.
+
+    Clients below 3 transactions per month are never flagged by v2, so they are ranked last.
+    """
+    risk = risk_v2.set_index("client_id").loc[clients]
+    score = (-risk["var_1m"].astype(float)).where(risk["base"].astype(float) >= 3)
+    return (risk["niveau"] == "eleve").astype(int), score.fillna(score.min() - 1)
