@@ -3,6 +3,7 @@
 One row per client. The hidden list of droppers is the label, never a feature.
 """
 import pandas as pd
+from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, precision_recall_curve, precision_score, recall_score
 from sklearn.model_selection import StratifiedKFold, cross_val_predict, train_test_split
@@ -83,6 +84,8 @@ def build_models():
     """The models to compare, from the simplest to the most complex."""
     return {
         "logistic_regression": make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)),
+        "gradient_boosting": GradientBoostingClassifier(
+            n_estimators=150, learning_rate=0.05, max_depth=3, subsample=0.8, random_state=SEED),
     }
 
 
