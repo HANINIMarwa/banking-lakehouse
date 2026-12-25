@@ -49,3 +49,14 @@ def test_load_stops_above_the_threshold_with_a_clear_message():
 def test_invalid_threshold_is_refused(text):
     with pytest.raises(ValueError, match="between 0 and 1"):
         parse_rate(text)
+
+
+def test_history_keeps_every_run(ansi_spark):
+    table = "test_quality_runs"
+    ansi_spark.sql(f"DROP TABLE IF EXISTS {table}")
+    save_run(ansi_spark, make_run(0.05), table)
+    save_run(ansi_spark, make_run(0.02), table)
+    rows = ansi_spark.table(table).orderBy("status").collect()
+    assert [r.status for r in rows] == ["ok", "stopped"]
+    assert rows[0].rejects_by_reason == {"montant_nul": 4, "compte_inconnu": 1}
+    assert rows[0].rows_read == 102
