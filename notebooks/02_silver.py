@@ -20,10 +20,15 @@ PARSED_DATE = """
     END AS DATE)
 """
 
+def parsed_double(name):
+    """Number, or NULL if the text is not a finite number (abc, NaN, Infinity)."""
+    value = f"try_cast({name} AS DOUBLE)"
+    return F.expr(f"CASE WHEN abs({value}) < double('Infinity') THEN {value} END")
+
 typed = (bt.dropDuplicates(["tx_id"])
     .withColumn("date", F.expr(PARSED_DATE))
-    .withColumn("montant_mad", F.col("montant_mad").cast("double"))
-    .withColumn("solde_apres", F.col("solde_apres").cast("double")))
+    .withColumn("montant_mad", parsed_double("montant_mad"))
+    .withColumn("solde_apres", parsed_double("solde_apres")))
 
 print(typed.count())
 typed.printSchema()
