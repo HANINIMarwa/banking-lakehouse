@@ -58,6 +58,29 @@ v2 is about 4.8 times better than random picking (base rate 8.1 %). The error an
 
 The notebook also runs on Databricks, but the figures above come from a local run (Spark 3.5.4, scikit-learn 1.9.1). Another version of scikit-learn can change them slightly. The v2 figures differ from the first table because they only cover the test clients.
 
+### Do the results hold on another dataset?
+
+On a second dataset (seed 43, 5,000 new clients, 373 droppers, local run), the same models and thresholds rank clients better than the v2 rule: the 95 % interval of the PR-AUC gain is above zero for both (+0.021 to +0.101 for the logistic regression, +0.043 to +0.114 for the gradient boosting). At their thresholds, they do not find more droppers than the rule (152 and 120, against 156).
+
+| Method | Metric | Seed 42 | Seed 43 | Gap |
+| --- | --- | ---: | ---: | ---: |
+| v2 rule | Precision | 0.361 | 0.372 | +0.011 |
+| | Recall | 0.355 | 0.418 | +0.063 |
+| | PR-AUC | 0.306 | 0.366 | +0.061 |
+| Logistic regression | Precision | 0.429 | 0.433 | +0.004 |
+| | Recall | 0.372 | 0.408 | +0.036 |
+| | PR-AUC | 0.357 | 0.430 | +0.073 |
+| Gradient boosting | Precision | 0.484 | 0.580 | +0.095 |
+| | Recall | 0.256 | 0.322 | +0.066 |
+| | PR-AUC | 0.370 | 0.448 | +0.078 |
+| v2 rule, all clients | Precision | 0.392 | 0.372 | -0.020 |
+| | Recall | 0.417 | 0.418 | +0.001 |
+| | PR-AUC | 0.329 | 0.366 | +0.038 |
+
+Seed 42 is measured on the 1,500 test clients, except in the last three metrics. Nothing was trained or adjusted for seed 43. Both datasets come from the same generator, so this says nothing about a real bank.
+
+To run it: generate the data with `seed = 43` in `generate_data.py` (written apart, in `raw/seed_43/`), then run `10_seed_evaluation.py` with the MLflow run IDs of the two models trained by `08_churn_model.py`.
+
 ### Explained alerts
 
 `09_alerts.py` writes one row in `gold_alerts` for each client at risk (level `eleve` or `moyen` of the v2 rule). The reason is a sentence built from the client's own figures, for example:
