@@ -26,3 +26,13 @@ def test_reason_uses_the_real_indicators(spark, last, days, amount, expected):
     base = 12.3333
     row = alerts(spark, [("A", base, last, (last - base) / base, "eleve")], [("A", days, amount)])["A"]
     assert row.raison == expected
+
+
+def test_only_clients_at_risk_get_one_alert(spark):
+    risk = [("A", 10.0, 2, -0.8, "eleve"), ("B", 10.0, 6, -0.4, "moyen"),
+            ("C", 10.0, 10, 0.0, "faible"), ("D", 0.0, 0, None, "faible"), ("E", 10.0, 1, -0.9, "eleve")]
+    features = [("A", 3, -0.2), ("B", 3, -0.2), ("C", 3, 0.0)]   # E has no features
+    result = alerts(spark, risk, features)
+    assert {c: r.niveau for c, r in result.items()} == {"A": "eleve", "B": "moyen", "E": "eleve"}
+    assert result["E"].raison.startswith("1 transaction en 09/2025")
+    assert result["A"].scoring_date == SCORING_DATE
