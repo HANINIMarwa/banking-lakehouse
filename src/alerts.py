@@ -27,3 +27,16 @@ def activity_reason(scoring_date):
     return F.concat(F.col("dernier_mois").cast("string"), noun, month(-1),
                     F.lit(", contre "), usual, F.lit(" par mois de "), month(-6), F.lit(" à "), month(-4),
                     F.lit(" ("), percent("variation"), F.lit(")."))
+
+
+def inactivity_reason(min_days=30):
+    """NULL if the client made a transaction in the last 30 days."""
+    return F.when(F.col("jours_inactif") >= min_days,
+                  F.concat(F.lit("Aucune transaction depuis "), F.col("jours_inactif").cast("string"),
+                           F.lit(" jours.")))
+
+
+def amount_reason(max_change=-0.3):
+    """NULL if the amounts did not fall by 30 % or more."""
+    return F.when(F.col("var_montant") <= max_change,
+                  F.concat(F.lit("Montants sur 3 mois : "), percent("var_montant"), F.lit(".")))
