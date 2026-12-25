@@ -3,8 +3,11 @@
 One row per client. The hidden list of droppers is the label, never a feature.
 """
 import pandas as pd
-from sklearn.metrics import average_precision_score, precision_score, recall_score
-from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import average_precision_score, precision_recall_curve, precision_score, recall_score
+from sklearn.model_selection import StratifiedKFold, cross_val_predict, train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 SEED = 42
 TEST_SHARE = 0.3
@@ -74,3 +77,19 @@ def rule_v2(risk_v2, clients):
     risk = risk_v2.set_index("client_id").loc[clients]
     score = (-risk["var_1m"].astype(float)).where(risk["base"].astype(float) >= 3)
     return (risk["niveau"] == "eleve").astype(int), score.fillna(score.min() - 1)
+
+
+def build_models():
+    """The models to compare, from the simplest to the most complex."""
+    return {
+        "logistic_regression": make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)),
+    }
+
+
+def choose_threshold(model, x_train, y_train):
+    """Probability with the best F1 in cross-validation. The test clients are not used."""
+    folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
+    probability = cross_val_predict(model, x_train, y_train, cv=folds, method="predict_proba")[:, 1]
+    precision, recall, thresholds = precision_recall_curve(y_train, probability)
+    f1 = 2 * precision * recall / (precision + recall + 1e-12)
+    return float(thresholds[f1[:-1].argmax()])
