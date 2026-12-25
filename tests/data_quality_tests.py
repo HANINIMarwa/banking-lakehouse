@@ -40,8 +40,9 @@ test("8. tx_id unique dans silver_transactions",
      silver.select("tx_id").distinct().count() == silver.count())
 test("9. 0 transaction orpheline dans Silver",
      silver.join(comptes, "compte_id", "left_anti").count() == 0)
-test("10. 0 montant_mad nul dans Silver",
-     silver.filter("montant_mad IS NULL").count() == 0)
+test("10. montants finis > 0 et dates renseignees dans Silver",
+     silver.filter("montant_mad IS NULL OR isnan(montant_mad) OR montant_mad <= 0 OR date IS NULL")
+           .count() == 0)
 
 # --- Rejets ---
 motifs = {r.motif for r in rejects.select("motif").distinct().collect()}
