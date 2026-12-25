@@ -15,6 +15,13 @@ if scoring_date.day != 1:
     raise ValueError(f"scoring_date must be the first day of a month, got {scoring_date}")
 print("scoring_date:", scoring_date)
 
+# The grid built by 03_gold starts 9 months before its scoring_date
+gold_date = spark.sql("""
+    SELECT add_months(MIN(mois), 9) AS d FROM workspace.default.gold_client_month_full
+""").first()["d"]
+if gold_date != scoring_date:
+    raise ValueError(f"Gold tables were built for {gold_date}: run 03_gold with scoring_date={scoring_date}")
+
 # COMMAND ----------
 
 # MAGIC %sql
