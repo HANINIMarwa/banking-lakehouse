@@ -65,6 +65,10 @@ On Databricks Free Edition, open the repository as a **Git folder** (`02_silver.
 
 `03_gold.py` and `04_risk_score.py` take a `scoring_date` parameter (default `2025-10-01`, first day of a month). Use the same value in both. The results above use the default.
 
+### Quality history
+
+Each run of `02_silver.py` adds one row to the `quality_runs` table: date, rows read, duplicates, valid rows, rejected rows by reason and reject rate. If the reject rate is above the `max_reject_rate` parameter (default `0.02`, which means 2 %), the notebook stops with a message and Silver is not changed. The stopped run is in the history too.
+
 ### Load one month at a time
 
 `01_bronze.py` and `02_silver.py` take a `month` parameter. Leave it empty for a full load, or set it to a month such as `2025-01` (same value in both notebooks) to add only that month with a Delta `MERGE` on `tx_id`.
