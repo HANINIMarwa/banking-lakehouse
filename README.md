@@ -55,3 +55,5 @@ On Databricks Free Edition, in this order:
 2. `data_generator/generate_transfers.py`
 3. `notebooks/01_bronze.py` to `07_graph_communities.py`
 4. `tests/data_quality_tests.py`
+
+`03_gold.py` and `04_risk_score.py` take a `scoring_date` parameter (default `2025-10-01`, first day of a month). Use the same value in both. The results above use the default.

@@ -2,7 +2,25 @@
 # MAGIC %md
 # MAGIC # 04 - Risk score (v1 and v2)
 # MAGIC Reads: gold_features, gold_client_month_full. Writes: gold_risk, gold_risk_v1, gold_risk_v2.
-# MAGIC Scoring date: 2025-10-01 (only months before this date are used).
+# MAGIC Parameter: scoring_date (default 2025-10-01). Only months before this date are used.
+
+# COMMAND ----------
+
+from datetime import date
+
+# Use the same value as in 03_gold
+dbutils.widgets.text("scoring_date", "2025-10-01")
+scoring_date = date.fromisoformat(dbutils.widgets.get("scoring_date"))
+if scoring_date.day != 1:
+    raise ValueError(f"scoring_date must be the first day of a month, got {scoring_date}")
+print("scoring_date:", scoring_date)
+
+# The grid built by 03_gold starts 9 months before its scoring_date
+gold_date = spark.sql("""
+    SELECT add_months(MIN(mois), 9) AS d FROM workspace.default.gold_client_month_full
+""").first()["d"]
+if gold_date != scoring_date:
+    raise ValueError(f"Gold tables were built for {gold_date}: run 03_gold with scoring_date={scoring_date}")
 
 # COMMAND ----------
 
@@ -29,23 +47,26 @@
 
 # COMMAND ----------
 
-# MAGIC %sql
-# MAGIC CREATE OR REPLACE TABLE workspace.default.gold_risk_v2 AS
-# MAGIC WITH f AS (
-# MAGIC   SELECT client_id,
-# MAGIC          AVG(CASE WHEN mois BETWEEN '2025-04-01' AND '2025-06-01' THEN nb_tx END) AS base,
-# MAGIC          MAX(CASE WHEN mois = '2025-09-01' THEN nb_tx END)                         AS dernier_mois
-# MAGIC   FROM workspace.default.gold_client_month_full
-# MAGIC   GROUP BY client_id
-# MAGIC ),
-# MAGIC g AS (
-# MAGIC   SELECT *, (dernier_mois - base) / NULLIF(base, 0) AS var_1m FROM f
-# MAGIC )
-# MAGIC SELECT *,
-# MAGIC        CASE WHEN base >= 3 AND var_1m <= -0.5 THEN 'eleve'
-# MAGIC             WHEN base >= 3 AND var_1m <= -0.3 THEN 'moyen'
-# MAGIC             ELSE 'faible' END AS niveau
-# MAGIC FROM g;
+# Last complete month compared with the average of months -6 to -4 (April-June by default)
+spark.sql(f"""
+CREATE OR REPLACE TABLE workspace.default.gold_risk_v2 AS
+WITH f AS (
+  SELECT client_id,
+         AVG(CASE WHEN mois BETWEEN add_months(DATE'{scoring_date}', -6)
+                                AND add_months(DATE'{scoring_date}', -4) THEN nb_tx END) AS base,
+         MAX(CASE WHEN mois = add_months(DATE'{scoring_date}', -1) THEN nb_tx END)       AS dernier_mois
+  FROM workspace.default.gold_client_month_full
+  GROUP BY client_id
+),
+g AS (
+  SELECT *, (dernier_mois - base) / NULLIF(base, 0) AS var_1m FROM f
+)
+SELECT *,
+       CASE WHEN base >= 3 AND var_1m <= -0.5 THEN 'eleve'
+            WHEN base >= 3 AND var_1m <= -0.3 THEN 'moyen'
+            ELSE 'faible' END AS niveau
+FROM g
+""")
 
 # COMMAND ----------
 
