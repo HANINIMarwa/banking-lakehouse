@@ -1,5 +1,11 @@
 """Quality figures of each Silver load, kept in a history table."""
 
+SCHEMA = """
+    run_at TIMESTAMP, load STRING, rows_read BIGINT, duplicates BIGINT,
+    rows_valid BIGINT, rows_rejected BIGINT, rejects_by_reason MAP<STRING, BIGINT>,
+    reject_rate DOUBLE, max_reject_rate DOUBLE, status STRING
+"""
+
 
 def count_reasons(flagged):
     """Return (valid rows, {reason: rejected rows}) from the rows flagged with a motif."""
@@ -24,3 +30,9 @@ def quality_run(run_at, load, rows_read, valid, reasons, max_reject_rate):
         "max_reject_rate": max_reject_rate,
         "status": "stopped" if rate > max_reject_rate else "ok",
     }
+
+
+def save_run(spark, run, table):
+    """Add the run to the history. The previous runs are never changed."""
+    (spark.createDataFrame([run], SCHEMA)
+     .write.format("delta").mode("append").saveAsTable(table))
