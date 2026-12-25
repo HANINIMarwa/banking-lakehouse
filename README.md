@@ -1,6 +1,6 @@
 # banking-lakehouse
 
-A banking data pipeline on **Databricks** (PySpark, Spark SQL, Delta Lake) using the **Bronze / Silver / Gold** pattern. It builds a **churn-risk score** and finds **client communities** from transfers.
+A banking data pipeline on **Databricks** (PySpark, Spark SQL, Delta Lake) using the **Bronze / Silver / Gold** pattern. It loads the data in full or month by month, tracks its quality, builds a **churn-risk score** with **explained alerts**, compares it with machine learning models, and finds **client communities** from transfers.
 
 > All data is **synthetic**, created by the generators in this repo. The structure (tables and columns) is inspired by the **Berka banking dataset** from Kaggle, but no Kaggle data is used. Results say nothing about a real bank.
 
@@ -10,19 +10,24 @@ A banking data pipeline on **Databricks** (PySpark, Spark SQL, Delta Lake) using
 flowchart LR
     G["Data generators<br/>(clients, accounts, transactions, transfers)"] --> B["BRONZE<br/>raw copy of the files"]
     B --> S["SILVER<br/>clean data<br/>+ rejected rows"]
+    S --> Q["Quality history<br/>quality_runs"]
     S --> O["GOLD<br/>client features<br/>transfer graph"]
     O --> R["Risk score<br/>v1, v2"]
     O --> C["Communities<br/>Louvain, label propagation"]
+    R --> A["Explained alerts<br/>gold_alerts"]
+    O --> M["Churn models<br/>MLflow"]
     R --> E["Evaluation<br/>precision, recall"]
     C --> E
+    M --> E
     H[("Hidden truth<br/>droppers, communities")] -.->|used only to evaluate| E
+    H -.->|droppers: label only| M
 ```
 
 | Layer | What it does |
 | --- | --- |
-| **Bronze** | Raw copy of the CSV files as Delta tables. |
-| **Silver** | Removes duplicates, fixes types and date formats. Invalid rows go to a `rejects` table with the reason (missing, non-convertible or zero amount, invalid date, unknown account). |
-| **Gold** | Activity per client and month, risk features, and the graph of transfers between clients. |
+| **Bronze** | Raw copy of the CSV files as Delta tables, in full or one month at a time. |
+| **Silver** | Removes duplicates, fixes types and date formats. Invalid rows go to a `rejects` table with the reason (missing, non-convertible or zero amount, invalid date, unknown account). Each load is recorded in `quality_runs`. |
+| **Gold** | Activity per client and month, risk features, the graph of transfers between clients, and the alerts. |
 
 ## Data
 
@@ -51,7 +56,7 @@ v2 is about 4.8 times better than random picking (base rate 8.1 %). The error an
 
 **The models do not clearly beat the v2 rule.** Their PR-AUC is higher, but the 95 % interval of the gain includes zero: -0.016 to +0.114 for the logistic regression, -0.003 to +0.127 for the gradient boosting. The rule stays the reference because it is simpler to explain.
 
-These figures come from a local run (Spark 3.5.4, scikit-learn 1.9.1), not from Databricks. Another version of scikit-learn can change them slightly. The v2 figures differ from the first table because they only cover the test clients.
+The notebook also runs on Databricks, but the figures above come from a local run (Spark 3.5.4, scikit-learn 1.9.1). Another version of scikit-learn can change them slightly. The v2 figures differ from the first table because they only cover the test clients.
 
 ### Explained alerts
 
@@ -69,7 +74,7 @@ Clients are linked by transfers (5,000 nodes, 76,671 links). Louvain and label p
 
 `tests/data_quality_tests.py` runs 16 checks, for example: Silver + rejects = all transactions, no duplicate transaction ID, no orphan transaction, one risk score per client, and the sum of graph links equals the number of valid transfers.
 
-The Silver cleaning rules are in `src/silver_cleaning.py`. They have unit tests on small DataFrames, run by GitHub Actions on every push and pull request. To run them locally (Java 11 or 17 is required):
+The Silver cleaning, monthly load, quality history, churn models and alerts have their logic in `src/`, with unit tests on small datasets run by GitHub Actions on every push and pull request. To run them locally (Java 11 or 17 is required):
 
 ```
 pip install -r requirements-dev.txt
@@ -78,7 +83,7 @@ pytest
 
 ## Run it
 
-On Databricks Free Edition, open the repository as a **Git folder** (`02_silver.py` imports `src/`), then run in this order:
+On Databricks Free Edition, open the repository as a **Git folder** (several notebooks import `src/`), then run in this order:
 
 1. `data_generator/generate_data.py`
 2. `data_generator/generate_transfers.py`
