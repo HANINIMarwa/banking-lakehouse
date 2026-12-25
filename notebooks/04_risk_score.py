@@ -40,23 +40,26 @@ print("scoring_date:", scoring_date)
 
 # COMMAND ----------
 
-# MAGIC %sql
-# MAGIC CREATE OR REPLACE TABLE workspace.default.gold_risk_v2 AS
-# MAGIC WITH f AS (
-# MAGIC   SELECT client_id,
-# MAGIC          AVG(CASE WHEN mois BETWEEN '2025-04-01' AND '2025-06-01' THEN nb_tx END) AS base,
-# MAGIC          MAX(CASE WHEN mois = '2025-09-01' THEN nb_tx END)                         AS dernier_mois
-# MAGIC   FROM workspace.default.gold_client_month_full
-# MAGIC   GROUP BY client_id
-# MAGIC ),
-# MAGIC g AS (
-# MAGIC   SELECT *, (dernier_mois - base) / NULLIF(base, 0) AS var_1m FROM f
-# MAGIC )
-# MAGIC SELECT *,
-# MAGIC        CASE WHEN base >= 3 AND var_1m <= -0.5 THEN 'eleve'
-# MAGIC             WHEN base >= 3 AND var_1m <= -0.3 THEN 'moyen'
-# MAGIC             ELSE 'faible' END AS niveau
-# MAGIC FROM g;
+# Last complete month compared with the average of months -6 to -4 (April-June by default)
+spark.sql(f"""
+CREATE OR REPLACE TABLE workspace.default.gold_risk_v2 AS
+WITH f AS (
+  SELECT client_id,
+         AVG(CASE WHEN mois BETWEEN add_months(DATE'{scoring_date}', -6)
+                                AND add_months(DATE'{scoring_date}', -4) THEN nb_tx END) AS base,
+         MAX(CASE WHEN mois = add_months(DATE'{scoring_date}', -1) THEN nb_tx END)       AS dernier_mois
+  FROM workspace.default.gold_client_month_full
+  GROUP BY client_id
+),
+g AS (
+  SELECT *, (dernier_mois - base) / NULLIF(base, 0) AS var_1m FROM f
+)
+SELECT *,
+       CASE WHEN base >= 3 AND var_1m <= -0.5 THEN 'eleve'
+            WHEN base >= 3 AND var_1m <= -0.3 THEN 'moyen'
+            ELSE 'faible' END AS niveau
+FROM g
+""")
 
 # COMMAND ----------
 
