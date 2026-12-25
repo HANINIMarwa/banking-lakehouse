@@ -37,7 +37,7 @@ typed.printSchema()
 
 # COMMAND ----------
 
-print(typed.filter(F.col("date").isNull()).count())   # doit afficher 0
+print(typed.filter(F.col("date").isNull()).count())   # rejected below as date_invalide
 
 # COMMAND ----------
 
@@ -53,6 +53,7 @@ flagged = flagged.withColumn("motif",
     F.when(F.col("montant_brut").isNull(), "montant_manquant")
      .when(F.col("montant_mad").isNull(), "montant_invalide")
      .when(F.col("montant_mad") <= 0, "montant_nul")
+     .when(F.col("date").isNull(), "date_invalide")
      .when(F.col("compte_ok").isNull(), "compte_inconnu"))
 
 silver_tx = flagged.filter(F.col("motif").isNull()).drop("compte_ok", "motif", "montant_brut", "date_brute")
