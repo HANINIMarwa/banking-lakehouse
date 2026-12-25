@@ -1,9 +1,13 @@
 """Load the transactions one month at a time, so that a month can be run again safely."""
 import re
 
+from delta.tables import DeltaTable
 from pyspark.sql import functions as F
 
 from src.silver_cleaning import parsed_date
+
+# They change at each load, so they do not make a row different
+TECHNICAL_COLUMNS = {"source_file", "loaded_at"}
 
 
 def check_month(month):
@@ -21,3 +25,17 @@ def in_month(month):
     """
     day = parsed_date("date")
     return day.isNull() | (F.date_format(day, "yyyy-MM") == check_month(month))
+
+
+def merge_by_key(source, table, key="tx_id"):
+    """Insert the new rows and update the changed ones. Unchanged rows are not touched."""
+    spark = source.sparkSession
+    if not spark.catalog.tableExists(table):
+        source.limit(0).write.format("delta").saveAsTable(table)
+    compared = [c for c in source.columns if c not in TECHNICAL_COLUMNS | {key}]
+    changed = " OR ".join(f"NOT (t.{c} <=> s.{c})" for c in compared)
+    (DeltaTable.forName(spark, table).alias("t")
+     .merge(source.dropDuplicates([key]).alias("s"), f"t.{key} <=> s.{key}")
+     .whenMatchedUpdateAll(condition=changed)
+     .whenNotMatchedInsertAll()
+     .execute())
