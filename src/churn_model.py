@@ -1,0 +1,38 @@
+"""Churn models compared with the v2 rule on the same test clients.
+
+One row per client. The hidden list of droppers is the label, never a feature.
+"""
+import pandas as pd
+
+MONTHS_USED = 9
+
+
+def build_features(monthly, scoring_date):
+    """Features of each client, computed only from the months before scoring_date.
+
+    monthly: one row per client and month (client_id, mois, nb_tx, total_mad, derniere_tx).
+    """
+    start = pd.Timestamp(scoring_date)
+    past = monthly.assign(mois=pd.to_datetime(monthly["mois"]),
+                          derniere_tx=pd.to_datetime(monthly["derniere_tx"]))
+    past = past[past["mois"] < start]
+    age = (start.year - past["mois"].dt.year) * 12 + start.month - past["mois"].dt.month   # 1 = last month
+    past = past.assign(age=age)[age <= MONTHS_USED]
+
+    nb = past.pivot(index="client_id", columns="age", values="nb_tx").astype(float)
+    mad = past.pivot(index="client_id", columns="age", values="total_mad").astype(float)
+    missing = set(range(1, MONTHS_USED + 1)) - set(nb.columns)
+    if missing:
+        raise ValueError(f"{MONTHS_USED} months are needed before {start.date()}, {len(missing)} are missing")
+
+    features = pd.DataFrame(index=nb.index)
+    for m in range(1, 7):
+        features[f"nb_tx_m{m}"] = nb[m]
+    features["nb_tx_before"] = nb[[4, 5, 6, 7, 8, 9]].mean(axis=1)
+    # + 1 avoids a division by zero for the clients without activity
+    features["nb_tx_ratio_1m"] = nb[1] / (features["nb_tx_before"] + 1)
+    features["nb_tx_ratio_3m"] = nb[[1, 2, 3]].mean(axis=1) / (features["nb_tx_before"] + 1)
+    features["mad_ratio_1m"] = mad[1] / (mad[[4, 5, 6, 7, 8, 9]].mean(axis=1) + 1)
+    days = (start - past.groupby("client_id")["derniere_tx"].max()).dt.days
+    features["days_inactive"] = days.fillna(MONTHS_USED * 31).astype(float)   # no transaction at all
+    return features.sort_index()
