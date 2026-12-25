@@ -30,7 +30,7 @@ flowchart LR
 
 ## Result 1: churn-risk score
 
-About 8 % of clients are hidden "droppers" whose activity falls over time. The pipeline never sees this list. It is only used to evaluate the score.
+About 8 % of clients are hidden "droppers" whose activity falls over time. The score never sees this list. It is only used to evaluate the score, and as the label of the models below.
 
 | Score | Rule | Precision | Recall |
 | --- | --- | ---: | ---: |
@@ -38,6 +38,20 @@ About 8 % of clients are hidden "droppers" whose activity falls over time. The p
 | v2 | Last month vs the April-June average | 0.39 | 0.42 |
 
 v2 is about 4.8 times better than random picking (base rate 8.1 %). The error analysis showed that droppers decline gradually, so a 3-month window hides the drop. Comparing the last month fixes it.
+
+### Do machine learning models beat the rule?
+
+`08_churn_model.py` trains a logistic regression and a gradient boosting model on 3,500 clients, and compares them with the v2 rule on the same 1,500 other clients (121 droppers). The features only use the months before `scoring_date`, and each threshold is chosen on the training clients. Every run is tracked in MLflow.
+
+| Method | Precision | Recall | PR-AUC |
+| --- | ---: | ---: | ---: |
+| v2 rule | 0.36 | 0.36 | 0.31 |
+| Logistic regression | 0.43 | 0.37 | 0.36 |
+| Gradient boosting | 0.48 | 0.26 | 0.37 |
+
+**The models do not clearly beat the v2 rule.** Their PR-AUC is higher, but the 95 % interval of the gain includes zero: -0.016 to +0.114 for the logistic regression, -0.003 to +0.127 for the gradient boosting. The rule stays the reference because it is simpler to explain.
+
+These figures come from a local run (Spark 3.5.4, scikit-learn 1.9.1), not from Databricks. Another version of scikit-learn can change them slightly. The v2 figures differ from the first table because they only cover the test clients.
 
 ## Result 2: communities in transfers
 
@@ -60,10 +74,10 @@ On Databricks Free Edition, open the repository as a **Git folder** (`02_silver.
 
 1. `data_generator/generate_data.py`
 2. `data_generator/generate_transfers.py`
-3. `notebooks/01_bronze.py` to `07_graph_communities.py`
+3. `notebooks/01_bronze.py` to `08_churn_model.py`
 4. `tests/data_quality_tests.py`
 
-`03_gold.py` and `04_risk_score.py` take a `scoring_date` parameter (default `2025-10-01`, first day of a month). Use the same value in both. The results above use the default.
+`03_gold.py`, `04_risk_score.py` and `08_churn_model.py` take a `scoring_date` parameter (default `2025-10-01`, first day of a month). Use the same value everywhere. The results above use the default.
 
 ### Quality history
 
