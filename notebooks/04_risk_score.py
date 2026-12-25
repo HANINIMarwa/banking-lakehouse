@@ -2,7 +2,18 @@
 # MAGIC %md
 # MAGIC # 04 - Risk score (v1 and v2)
 # MAGIC Reads: gold_features, gold_client_month_full. Writes: gold_risk, gold_risk_v1, gold_risk_v2.
-# MAGIC Scoring date: 2025-10-01 (only months before this date are used).
+# MAGIC Parameter: scoring_date (default 2025-10-01). Only months before this date are used.
+
+# COMMAND ----------
+
+from datetime import date
+
+# Use the same value as in 03_gold
+dbutils.widgets.text("scoring_date", "2025-10-01")
+scoring_date = date.fromisoformat(dbutils.widgets.get("scoring_date"))
+if scoring_date.day != 1:
+    raise ValueError(f"scoring_date must be the first day of a month, got {scoring_date}")
+print("scoring_date:", scoring_date)
 
 # COMMAND ----------
 
