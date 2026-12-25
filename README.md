@@ -64,3 +64,12 @@ On Databricks Free Edition, open the repository as a **Git folder** (`02_silver.
 4. `tests/data_quality_tests.py`
 
 `03_gold.py` and `04_risk_score.py` take a `scoring_date` parameter (default `2025-10-01`, first day of a month). Use the same value in both. The results above use the default.
+
+### Load one month at a time
+
+`01_bronze.py` and `02_silver.py` take a `month` parameter. Leave it empty for a full load, or set it to a month such as `2025-01` (same value in both notebooks) to add only that month with a Delta `MERGE` on `tx_id`.
+
+- Running the same month again changes nothing: known transactions are updated only if their content changed.
+- Loading the 12 months gives the same Silver tables as a full load. Bronze differs on one point: a monthly load keeps one row per `tx_id`, a full load keeps the raw duplicates.
+- A transaction with an unreadable date belongs to no month, so every monthly load checks it and sends it to `silver_rejects`.
+- A transaction deleted from the CSV file stays in the tables. Run a full load to remove it.
