@@ -10,19 +10,34 @@ from pyspark.sql import functions as F
 
 bt = spark.table("workspace.default.bronze_transactions")
 
+# try_cast returns NULL for an impossible date, where to_date fails in ANSI mode.
+# Only yyyy-MM-dd and dd/MM/yyyy are accepted.
+PARSED_DATE = """
+    try_cast(CASE
+        WHEN date RLIKE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN date
+        WHEN date RLIKE '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'
+            THEN concat_ws('-', substr(date, 7, 4), substr(date, 4, 2), substr(date, 1, 2))
+    END AS DATE)
+"""
+
+def parsed_double(name):
+    """Number, or NULL if the text is not a finite number (abc, NaN, Infinity)."""
+    value = f"try_cast({name} AS DOUBLE)"
+    return F.expr(f"CASE WHEN abs({value}) < double('Infinity') THEN {value} END")
+
 typed = (bt.dropDuplicates(["tx_id"])
-    .withColumn("date", F.when(F.col("date").rlike(r"^\d{4}-\d{2}-\d{2}$"),
-                               F.to_date("date", "yyyy-MM-dd"))
-                         .otherwise(F.to_date("date", "dd/MM/yyyy")))
-    .withColumn("montant_mad", F.col("montant_mad").cast("double"))
-    .withColumn("solde_apres", F.col("solde_apres").cast("double")))
+    .withColumn("montant_brut", F.col("montant_mad"))   # raw text, kept to explain a reject
+    .withColumn("date_brute", F.col("date"))
+    .withColumn("date", F.expr(PARSED_DATE))
+    .withColumn("montant_mad", parsed_double("montant_mad"))
+    .withColumn("solde_apres", parsed_double("solde_apres")))
 
 print(typed.count())
 typed.printSchema()
 
 # COMMAND ----------
 
-print(typed.filter(F.col("date").isNull()).count())   # doit afficher 0
+print(typed.filter(F.col("date").isNull()).count())   # rejected below as date_invalide
 
 # COMMAND ----------
 
@@ -35,10 +50,13 @@ flagged = typed.join(comptes_ok, "compte_id", "left")
 # COMMAND ----------
 
 flagged = flagged.withColumn("motif",
-    F.when(F.col("montant_mad") <= 0, "montant_nul")
+    F.when(F.col("montant_brut").isNull(), "montant_manquant")
+     .when(F.col("montant_mad").isNull(), "montant_invalide")
+     .when(F.col("montant_mad") <= 0, "montant_nul")
+     .when(F.col("date").isNull(), "date_invalide")
      .when(F.col("compte_ok").isNull(), "compte_inconnu"))
 
-silver_tx = flagged.filter(F.col("motif").isNull()).drop("compte_ok", "motif")
+silver_tx = flagged.filter(F.col("motif").isNull()).drop("compte_ok", "motif", "montant_brut", "date_brute")
 rejects   = flagged.filter(F.col("motif").isNotNull())
 
 print(silver_tx.count(), rejects.count(), silver_tx.count() + rejects.count())
@@ -46,7 +64,9 @@ print(silver_tx.count(), rejects.count(), silver_tx.count() + rejects.count())
 # COMMAND ----------
 
 silver_tx.write.format("delta").mode("overwrite").saveAsTable("workspace.default.silver_transactions")
-rejects.write.format("delta").mode("overwrite").saveAsTable("workspace.default.silver_rejects")
+# overwriteSchema: the raw columns are new in an existing silver_rejects table
+(rejects.write.format("delta").mode("overwrite").option("overwriteSchema", "true")
+ .saveAsTable("workspace.default.silver_rejects"))
 
 silver_clients = (spark.table("workspace.default.bronze_clients")
                   .withColumn("segment", F.lower("segment"))      # PME / pme / pme -> pme

@@ -40,12 +40,16 @@ test("8. tx_id unique dans silver_transactions",
      silver.select("tx_id").distinct().count() == silver.count())
 test("9. 0 transaction orpheline dans Silver",
      silver.join(comptes, "compte_id", "left_anti").count() == 0)
-test("10. 0 montant_mad nul dans Silver",
-     silver.filter("montant_mad IS NULL").count() == 0)
+test("10. montants finis > 0 et dates renseignees dans Silver",
+     silver.filter("montant_mad IS NULL OR isnan(montant_mad) OR montant_mad <= 0 OR date IS NULL")
+           .count() == 0)
 
 # --- Rejets ---
 motifs = {r.motif for r in rejects.select("motif").distinct().collect()}
-test("11. motifs de rejet valides", motifs == {"montant_nul", "compte_inconnu"})
+# Defects planted by the generator must be found; the other reasons are allowed.
+motifs_generes = {"montant_nul", "compte_inconnu"}
+motifs_valides = motifs_generes | {"montant_manquant", "montant_invalide", "date_invalide"}
+test("11. motifs de rejet valides", motifs_generes <= motifs <= motifs_valides)
 test("12. aucune transaction a la fois dans Silver et dans les rejets",
      silver.select("tx_id").intersect(rejects.select("tx_id")).count() == 0)
 
