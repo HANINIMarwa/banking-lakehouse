@@ -2,7 +2,7 @@
 # MAGIC %md
 # MAGIC # 05 - Evaluation of the risk score
 # MAGIC Compares gold_risk_v1 and gold_risk_v2 against the hidden ground truth (405 clients whose activity declines).
-# MAGIC The ground truth is used ONLY here. No pipeline step reads it.
+# MAGIC The ground truth is only used here and as the label of the models in 08_churn_model. The scores never read it.
 
 # COMMAND ----------
 
