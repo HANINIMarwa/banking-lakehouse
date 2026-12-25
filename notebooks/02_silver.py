@@ -10,16 +10,11 @@ import os, sys
 from pyspark.sql import functions as F
 
 sys.path.append(os.path.abspath(".."))   # repository root, to import src
-from src.silver_cleaning import parsed_date, parsed_double
+from src.silver_cleaning import type_transactions
 
 bt = spark.table("workspace.default.bronze_transactions")
 
-typed = (bt.dropDuplicates(["tx_id"])
-    .withColumn("montant_brut", F.col("montant_mad"))   # raw text, kept to explain a reject
-    .withColumn("date_brute", F.col("date"))
-    .withColumn("date", parsed_date("date"))
-    .withColumn("montant_mad", parsed_double("montant_mad"))
-    .withColumn("solde_apres", parsed_double("solde_apres")))
+typed = type_transactions(bt)
 
 print(typed.count())
 typed.printSchema()

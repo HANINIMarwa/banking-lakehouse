@@ -20,3 +20,13 @@ def parsed_double(name):
     """Number, or NULL if the text is not a finite number (abc, NaN, Infinity)."""
     value = f"try_cast({name} AS DOUBLE)"
     return F.expr(f"CASE WHEN abs({value}) < double('Infinity') THEN {value} END")
+
+
+def type_transactions(bronze):
+    """One row per tx_id with typed columns. The raw amount and date are kept to explain a reject."""
+    return (bronze.dropDuplicates(["tx_id"])
+            .withColumn("montant_brut", F.col("montant_mad"))
+            .withColumn("date_brute", F.col("date"))
+            .withColumn("date", parsed_date("date"))
+            .withColumn("montant_mad", parsed_double("montant_mad"))
+            .withColumn("solde_apres", parsed_double("solde_apres")))
