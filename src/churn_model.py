@@ -2,6 +2,7 @@
 
 One row per client. The hidden list of droppers is the label, never a feature.
 """
+import numpy as np
 import pandas as pd
 from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
@@ -96,3 +97,26 @@ def choose_threshold(model, x_train, y_train):
     precision, recall, thresholds = precision_recall_curve(y_train, probability)
     f1 = 2 * precision * recall / (precision + recall + 1e-12)
     return float(thresholds[f1[:-1].argmax()])
+
+
+def pr_auc_gain(labels, score, rule_score, draws=1000):
+    """95 % interval of PR-AUC(model) - PR-AUC(rule), by drawing the test clients again."""
+    y, a, b = (np.asarray(v, dtype=float) for v in (labels, score, rule_score))
+    rng = np.random.default_rng(SEED)
+    gains = []
+    for _ in range(draws):
+        i = rng.integers(0, len(y), len(y))
+        if y[i].any():
+            gains.append(average_precision_score(y[i], a[i]) - average_precision_score(y[i], b[i]))
+    low, high = np.percentile(gains, [2.5, 97.5])
+    return float(low), float(high)
+
+
+def verdict(name, low, high):
+    """Say in one sentence if the model beats the v2 rule on the test clients."""
+    interval = f"PR-AUC gain between {low:+.3f} and {high:+.3f}"
+    if low > 0:
+        return f"{name} beats the v2 rule ({interval})."
+    if high < 0:
+        return f"{name} does NOT beat the v2 rule, it is worse ({interval})."
+    return f"{name} does NOT clearly beat the v2 rule ({interval})."
