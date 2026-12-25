@@ -39,3 +39,19 @@ def merge_by_key(source, table, key="tx_id"):
      .whenMatchedUpdateAll(condition=changed)
      .whenNotMatchedInsertAll()
      .execute())
+
+
+def remove_keys(source, table, key="tx_id"):
+    """Delete from the table the keys that are present in source."""
+    (DeltaTable.forName(source.sparkSession, table).alias("t")
+     .merge(source.select(key).distinct().alias("s"), f"t.{key} <=> s.{key}")
+     .whenMatchedDelete()
+     .execute())
+
+
+def merge_silver(valid, rejects, silver_table, rejects_table):
+    """Merge both results. A corrected transaction leaves the table where it was before."""
+    merge_by_key(valid, silver_table)
+    merge_by_key(rejects, rejects_table)
+    remove_keys(rejects, silver_table)
+    remove_keys(valid, rejects_table)
