@@ -6,6 +6,17 @@
 
 # COMMAND ----------
 
+from datetime import date
+
+# Clients are scored on this date, using only the months before it
+dbutils.widgets.text("scoring_date", "2025-10-01")
+scoring_date = date.fromisoformat(dbutils.widgets.get("scoring_date"))
+if scoring_date.day != 1:
+    raise ValueError(f"scoring_date must be the first day of a month, got {scoring_date}")
+print("scoring_date:", scoring_date)
+
+# COMMAND ----------
+
 # MAGIC %sql
 # MAGIC CREATE OR REPLACE TABLE workspace.default.gold_client_month AS
 # MAGIC WITH tx_client AS (
