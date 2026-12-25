@@ -10,10 +10,18 @@ from pyspark.sql import functions as F
 
 bt = spark.table("workspace.default.bronze_transactions")
 
+# try_cast returns NULL for an impossible date, where to_date fails in ANSI mode.
+# Only yyyy-MM-dd and dd/MM/yyyy are accepted.
+PARSED_DATE = """
+    try_cast(CASE
+        WHEN date RLIKE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN date
+        WHEN date RLIKE '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'
+            THEN concat_ws('-', substr(date, 7, 4), substr(date, 4, 2), substr(date, 1, 2))
+    END AS DATE)
+"""
+
 typed = (bt.dropDuplicates(["tx_id"])
-    .withColumn("date", F.when(F.col("date").rlike(r"^\d{4}-\d{2}-\d{2}$"),
-                               F.to_date("date", "yyyy-MM-dd"))
-                         .otherwise(F.to_date("date", "dd/MM/yyyy")))
+    .withColumn("date", F.expr(PARSED_DATE))
     .withColumn("montant_mad", F.col("montant_mad").cast("double"))
     .withColumn("solde_apres", F.col("solde_apres").cast("double")))
 
