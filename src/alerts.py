@@ -40,3 +40,13 @@ def amount_reason(max_change=-0.3):
     """NULL if the amounts did not fall by 30 % or more."""
     return F.when(F.col("var_montant") <= max_change,
                   F.concat(F.lit("Montants sur 3 mois : "), percent("var_montant"), F.lit(".")))
+
+
+def build_alerts(risk_v2, features, scoring_date):
+    """Alerts with a readable reason. A missing indicator is not mentioned."""
+    return (clients_at_risk(risk_v2, features)
+            .withColumn("raison", F.concat_ws(" ", activity_reason(scoring_date),
+                                              inactivity_reason(), amount_reason()))
+            .withColumn("scoring_date", F.lit(str(scoring_date)).cast("date"))
+            .select("scoring_date", "client_id", "niveau", "raison", "dernier_mois", "moyenne_avant",
+                    "variation", "jours_inactif", "var_montant"))
