@@ -5,14 +5,18 @@
 # MAGIC Dédoublonne, type les colonnes, unifie les formats de date et isole les transactions invalides dans `silver_rejects` avec leur motif.
 # MAGIC
 # MAGIC Parameter `month`: empty = full load, `2025-01` = merge the transactions of this month only. Use the same value as in 01_bronze.
+# MAGIC
+# MAGIC Each load adds one row to `quality_runs`. Parameter `max_reject_rate`: above this rate (default 0.02 = 2 %), the notebook stops before writing Silver.
 
 # COMMAND ----------
 
 import os, sys
+from datetime import datetime, timezone
 from pyspark.sql import functions as F
 
 sys.path.append(os.path.abspath(".."))   # repository root, to import src
 from src.incremental import check_month, in_month, merge_silver
+from src.quality import count_reasons, parse_rate, quality_run, save_run, stop_if_too_many_rejects
 from src.silver_cleaning import flag_rejects, split_rejects, type_transactions
 
 dbutils.widgets.text("month", "")
@@ -20,6 +24,9 @@ month = dbutils.widgets.get("month").strip()
 if month:
     check_month(month)
 print("load:", month or "full")
+
+dbutils.widgets.text("max_reject_rate", "0.02")
+max_reject_rate = parse_rate(dbutils.widgets.get("max_reject_rate"))
 
 bt = spark.table("workspace.default.bronze_transactions")
 if month:
@@ -39,7 +46,11 @@ print(typed.filter(F.col("date").isNull()).count())   # rejected below as date_i
 flagged = flag_rejects(typed, spark.table("workspace.default.bronze_comptes"))
 silver_tx, rejects = split_rejects(flagged)
 
-print(silver_tx.count(), rejects.count(), silver_tx.count() + rejects.count())
+valid, reasons = count_reasons(flagged)
+run = quality_run(datetime.now(timezone.utc), month or "full", bt.count(), valid, reasons, max_reject_rate)
+save_run(spark, run, "workspace.default.quality_runs")
+print(run)
+stop_if_too_many_rejects(run)   # the run is saved first, so a stopped load is in the history too
 
 # COMMAND ----------
 
