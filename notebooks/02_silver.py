@@ -50,7 +50,9 @@ flagged = typed.join(comptes_ok, "compte_id", "left")
 # COMMAND ----------
 
 flagged = flagged.withColumn("motif",
-    F.when(F.col("montant_mad") <= 0, "montant_nul")
+    F.when(F.col("montant_brut").isNull(), "montant_manquant")
+     .when(F.col("montant_mad").isNull(), "montant_invalide")
+     .when(F.col("montant_mad") <= 0, "montant_nul")
      .when(F.col("compte_ok").isNull(), "compte_inconnu"))
 
 silver_tx = flagged.filter(F.col("motif").isNull()).drop("compte_ok", "motif", "montant_brut", "date_brute")
