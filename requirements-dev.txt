@@ -1,3 +1,4 @@
 pyspark==3.5.4
+delta-spark==3.3.0
 pytest>=8
 setuptools   # needed by pyspark 3.5 on Python 3.12+
