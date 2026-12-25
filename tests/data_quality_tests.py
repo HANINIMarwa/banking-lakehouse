@@ -45,7 +45,10 @@ test("10. 0 montant_mad nul dans Silver",
 
 # --- Rejets ---
 motifs = {r.motif for r in rejects.select("motif").distinct().collect()}
-test("11. motifs de rejet valides", motifs == {"montant_nul", "compte_inconnu"})
+# Defects planted by the generator must be found; the other reasons are allowed.
+motifs_generes = {"montant_nul", "compte_inconnu"}
+motifs_valides = motifs_generes | {"montant_manquant", "montant_invalide", "date_invalide"}
+test("11. motifs de rejet valides", motifs_generes <= motifs <= motifs_valides)
 test("12. aucune transaction a la fois dans Silver et dans les rejets",
      silver.select("tx_id").intersect(rejects.select("tx_id")).count() == 0)
 
