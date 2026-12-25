@@ -6,7 +6,11 @@
 
 # COMMAND ----------
 
+import os, sys
 from datetime import date
+
+sys.path.append(os.path.abspath(".."))   # repository root, to import src
+from src.gold import client_month_full_sql, client_month_sql
 
 # Clients are scored on this date, using only the months before it
 dbutils.widgets.text("scoring_date", "2025-10-01")
@@ -17,20 +21,8 @@ print("scoring_date:", scoring_date)
 
 # COMMAND ----------
 
-# MAGIC %sql
-# MAGIC CREATE OR REPLACE TABLE workspace.default.gold_client_month AS
-# MAGIC WITH tx_client AS (
-# MAGIC   SELECT c.client_id, t.date, t.montant_mad
-# MAGIC   FROM workspace.default.silver_transactions t
-# MAGIC   JOIN workspace.default.silver_comptes c USING (compte_id)
-# MAGIC )
-# MAGIC SELECT client_id,
-# MAGIC        date_trunc('month', date) AS mois,
-# MAGIC        COUNT(*)                  AS nb_tx,
-# MAGIC        SUM(montant_mad)          AS total_mad,
-# MAGIC        MAX(date)                 AS derniere_tx
-# MAGIC FROM tx_client
-# MAGIC GROUP BY client_id, date_trunc('month', date);
+spark.sql("CREATE OR REPLACE TABLE workspace.default.gold_client_month AS " + client_month_sql(
+    "workspace.default.silver_transactions", "workspace.default.silver_comptes"))
 
 # COMMAND ----------
 
@@ -41,26 +33,8 @@ print("scoring_date:", scoring_date)
 # COMMAND ----------
 
 # 12 months: 9 before scoring_date, then 3 more that are only used for evaluation
-spark.sql(f"""
-CREATE OR REPLACE TABLE workspace.default.gold_client_month_full AS
-WITH mois AS (
-  SELECT explode(sequence(add_months(DATE'{scoring_date}', -9),
-                          add_months(DATE'{scoring_date}', 2),
-                          INTERVAL 1 MONTH)) AS mois
-),
-grille AS (
-  SELECT c.client_id, m.mois
-  FROM workspace.default.silver_clients c
-  CROSS JOIN mois m
-)
-SELECT g.client_id, g.mois,
-       COALESCE(a.nb_tx, 0)    AS nb_tx,
-       COALESCE(a.total_mad, 0) AS total_mad,
-       a.derniere_tx
-FROM grille g
-LEFT JOIN workspace.default.gold_client_month a
-  ON a.client_id = g.client_id AND CAST(a.mois AS DATE) = g.mois
-""")
+spark.sql("CREATE OR REPLACE TABLE workspace.default.gold_client_month_full AS " + client_month_full_sql(
+    "workspace.default.gold_client_month", "workspace.default.silver_clients", scoring_date))
 
 # COMMAND ----------
 
