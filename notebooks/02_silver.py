@@ -26,6 +26,8 @@ def parsed_double(name):
     return F.expr(f"CASE WHEN abs({value}) < double('Infinity') THEN {value} END")
 
 typed = (bt.dropDuplicates(["tx_id"])
+    .withColumn("montant_brut", F.col("montant_mad"))   # raw text, kept to explain a reject
+    .withColumn("date_brute", F.col("date"))
     .withColumn("date", F.expr(PARSED_DATE))
     .withColumn("montant_mad", parsed_double("montant_mad"))
     .withColumn("solde_apres", parsed_double("solde_apres")))
@@ -51,7 +53,7 @@ flagged = flagged.withColumn("motif",
     F.when(F.col("montant_mad") <= 0, "montant_nul")
      .when(F.col("compte_ok").isNull(), "compte_inconnu"))
 
-silver_tx = flagged.filter(F.col("motif").isNull()).drop("compte_ok", "motif")
+silver_tx = flagged.filter(F.col("motif").isNull()).drop("compte_ok", "motif", "montant_brut", "date_brute")
 rejects   = flagged.filter(F.col("motif").isNotNull())
 
 print(silver_tx.count(), rejects.count(), silver_tx.count() + rejects.count())
@@ -59,7 +61,9 @@ print(silver_tx.count(), rejects.count(), silver_tx.count() + rejects.count())
 # COMMAND ----------
 
 silver_tx.write.format("delta").mode("overwrite").saveAsTable("workspace.default.silver_transactions")
-rejects.write.format("delta").mode("overwrite").saveAsTable("workspace.default.silver_rejects")
+# overwriteSchema: the raw columns are new in an existing silver_rejects table
+(rejects.write.format("delta").mode("overwrite").option("overwriteSchema", "true")
+ .saveAsTable("workspace.default.silver_rejects"))
 
 silver_clients = (spark.table("workspace.default.bronze_clients")
                   .withColumn("segment", F.lower("segment"))      # PME / pme / pme -> pme
