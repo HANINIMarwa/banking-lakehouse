@@ -6,7 +6,11 @@
 
 # COMMAND ----------
 
+import os, sys
 from datetime import date
+
+sys.path.append(os.path.abspath(".."))   # repository root, to import src
+from src.gold import risk_v2_sql
 
 # Use the same value as in 03_gold
 dbutils.widgets.text("scoring_date", "2025-10-01")
@@ -48,25 +52,8 @@ if gold_date != scoring_date:
 # COMMAND ----------
 
 # Last complete month compared with the average of months -6 to -4 (April-June by default)
-spark.sql(f"""
-CREATE OR REPLACE TABLE workspace.default.gold_risk_v2 AS
-WITH f AS (
-  SELECT client_id,
-         AVG(CASE WHEN mois BETWEEN add_months(DATE'{scoring_date}', -6)
-                                AND add_months(DATE'{scoring_date}', -4) THEN nb_tx END) AS base,
-         MAX(CASE WHEN mois = add_months(DATE'{scoring_date}', -1) THEN nb_tx END)       AS dernier_mois
-  FROM workspace.default.gold_client_month_full
-  GROUP BY client_id
-),
-g AS (
-  SELECT *, (dernier_mois - base) / NULLIF(base, 0) AS var_1m FROM f
-)
-SELECT *,
-       CASE WHEN base >= 3 AND var_1m <= -0.5 THEN 'eleve'
-            WHEN base >= 3 AND var_1m <= -0.3 THEN 'moyen'
-            ELSE 'faible' END AS niveau
-FROM g
-""")
+spark.sql("CREATE OR REPLACE TABLE workspace.default.gold_risk_v2 AS " + risk_v2_sql(
+    "workspace.default.gold_client_month_full", scoring_date))
 
 # COMMAND ----------
 

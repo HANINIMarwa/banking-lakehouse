@@ -6,9 +6,13 @@
 
 # COMMAND ----------
 
+import os
 import numpy as np, pandas as pd
 
-rng = np.random.default_rng(42)
+# 42 = the dataset of the project. Another seed is written apart, in raw/seed_<seed>/
+dbutils.widgets.text("seed", "42")
+seed = int(dbutils.widgets.get("seed"))
+rng = np.random.default_rng(seed)
 N = 5000
 
 clients = pd.DataFrame({
@@ -72,6 +76,9 @@ raw = pd.concat([raw, raw.sample(frac=0.005, random_state=4)], ignore_index=True
 
 spark.sql("CREATE VOLUME IF NOT EXISTS workspace.default.raw")
 path = "/Volumes/workspace/default/raw/"
+if seed != 42:
+    path += f"seed_{seed}/"
+    os.makedirs(path, exist_ok=True)
 clients.drop(columns="decroche").to_csv(path + "clients.csv", index=False)
 comptes.to_csv(path + "comptes.csv", index=False)
 raw.to_csv(path + "transactions.csv", index=False)

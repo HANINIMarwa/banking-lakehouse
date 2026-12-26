@@ -18,6 +18,7 @@ A banking data pipeline on Databricks that finds clients at risk of leaving and 
 | v2: last month vs the April-June average | 0.39 | 0.42 |
 
 - Two machine learning models do not clearly beat the v2 rule, so the rule stays the reference.
+- On a second synthetic dataset, the v2 rule holds (0.37 and 0.42). The models rank clients better there, but do not find more droppers.
 - Louvain and label propagation both find the 10 communities planted in the transfers.
 
 These results say nothing about a real bank.
